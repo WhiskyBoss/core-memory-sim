@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>磁芯記憶體模擬 Core Memory Sim</title>
+<style>
+:root{--bg:#101410;--panel:#182018;--panel2:#202a20;--line:#33402f;--txt:#e8f0e4;--mut:#a3b39b;--acc:#e8a33d;--acc2:#7fc97f;--neg:#5b8dd9;--ok:#57c785;--bad:#e05d4f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;line-height:1.55}
+header{padding:20px 16px 8px;max-width:1100px;margin:auto}
+h1{font-size:1.55rem;margin:0 0 4px}
+h1 .en{color:var(--acc);font-size:1.05rem;display:block;letter-spacing:.04em}
+.sub{color:var(--mut);margin:0;font-size:.93rem}
+main{max-width:1100px;margin:auto;padding:12px 16px 24px;display:grid;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.card h2{font-size:1.05rem;margin:0 0 10px;color:var(--acc)}
+.grid{display:grid;gap:14px}
+@media(min-width:900px){.grid2{grid-template-columns:1fr 1fr}}
+label{display:block;font-size:.85rem;color:var(--mut);margin:10px 0 4px}
+input[type=text],input[type=number],select{width:100%;background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:9px 10px;font-size:1rem}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.val{color:var(--acc2);font-variant-numeric:tabular-nums;font-weight:600}
+button{background:var(--acc);color:#1c1206;border:0;border-radius:9px;padding:11px 12px;font-size:.96rem;font-weight:700;cursor:pointer;width:100%}
+button.ghost{background:var(--panel2);color:var(--txt);border:1px solid var(--line);font-weight:600}
+button:active{transform:translateY(1px)}
+.btnrow{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.btnrow3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:10px}
+canvas{width:100%;height:auto;display:block;background:#0b0f0b;border:1px solid var(--line);border-radius:10px}
+#planeCanvas{cursor:pointer;touch-action:manipulation}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.tabs button{width:auto;padding:7px 13px;background:var(--panel2);color:var(--txt);border:1px solid var(--line)}
+.tabs button.on{background:var(--acc);color:#1c1206}
+.stat{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:10px}
+.stat div{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px}
+.stat b{display:block;font-size:1.1rem;font-variant-numeric:tabular-nums}
+.stat span{font-size:.78rem;color:var(--mut)}
+table{width:100%;border-collapse:collapse;font-size:.88rem}
+td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;font-variant-numeric:tabular-nums}
+th{color:var(--mut);font-weight:600}
+.note{color:var(--mut);font-size:.86rem}
+code{color:var(--acc2)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:.85rem;color:var(--mut);margin-top:8px}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:-1px;margin-right:5px}
+#log{background:#0b0f0b;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:.85rem;max-height:180px;overflow:auto;margin:0;white-space:pre-wrap}
+footer{max-width:1100px;margin:auto;padding:0 16px 28px;color:var(--mut);font-size:.84rem}
+</style>
+</head>
+<body>
+<header>
+<h1>磁芯記憶體模擬<span class="en">CORE MEMORY SIM · COINCIDENT-CURRENT PLANES</span></h1>
+<p class="sub">手工編織的鐵氧體磁環陣列：X／Y 線各送一半電流，只有交點的磁芯被完整翻轉；讀取是破壞性的，靠感測線的脈衝分辨 1 與 0，再把資料寫回去。親手操作，並觀察半選干擾如何一點一滴侵蝕鄰居。</p>
+</header>
+<main>
+<section class="card">
+<h2>磁芯平面（點選磁芯）</h2>
+<div class="tabs" id="planeTabs" role="tablist" aria-label="位元平面選擇"></div>
+<canvas id="planeCanvas" width="880" height="880" aria-label="磁芯平面圖"></canvas>
+<div class="legend">
+<span><span class="dot" style="background:#e8a33d"></span>1（磁化 +，飽和）</span>
+<span><span class="dot" style="background:#5b8dd9"></span>0（磁化 −，飽和）</span>
+<span><span class="dot" style="background:#8a8f7a"></span>被干擾（|m| 下降）</span>
+<span>— X 線（列）／ Y 線（行）／ 感測線（對角）</span>
+</div>
+<div class="row">
+<div><label for="planeSize">平面大小</label>
+<select id="planeSize"><option value="8">8 × 8</option><option value="16" selected>16 × 16</option><option value="32">32 × 32</option></select></div>
+<div><label>驅動電流 <span class="val" id="driveVal"></span></label>
+<input type="range" id="drive" min="55" max="150" step="1" value="100"></div>
+</div>
+<p class="note">驅動電流以標稱全選電流 I<sub>m</sub> 為 100%。太低（&lt; 約 75%）交點磁芯翻不過去；太高則半選電流逼近切換門檻，同列同行的鄰居被嚴重干擾——這正是磁芯記憶體電流裕度的取捨。</p>
+</section>
+
+<div class="grid grid2">
+<section class="card">
+<h2>單一位元操作</h2>
+<div class="stat" id="selStats"></div>
+<div class="btnrow">
+<button id="write1">寫入 1（+I<sub>m</sub>）</button>
+<button id="write0" class="ghost">寫入 0（−I<sub>m</sub>）</button>
+</div>
+<div class="btnrow">
+<button id="readBit">讀取（破壞性＋回寫）</button>
+<button id="readNoRestore" class="ghost">讀取不回寫</button>
+</div>
+<div class="btnrow">
+<button id="hammer" class="ghost">半選轟擊同列 50 次</button>
+<button id="powerCycle" class="ghost">斷電再上電（資料還在？）</button>
+</div>
+<p class="note">讀取原理：對選定磁芯送 −I<sub>m</sub> 把它推向 0。若原為 1，磁通大幅翻轉，感測線出現大脈衝；若原為 0，幾乎不動，只有小小的雜訊。讀完必須回寫（restore），否則資料就沒了——試試「讀取不回寫」後再讀一次。</p>
+</section>
+
+<section class="card">
+<h2>字組操作（8 個平面 = 1 byte）</h2>
+<label for="wordVal">要寫入的 byte（十六進位 00–FF）</label>
+<input type="text" id="wordVal" value="A5" maxlength="2">
+<div class="btnrow">
+<button id="writeWord">寫入選定位置</button>
+<button id="readWord" class="ghost">讀取選定位置</button>
+</div>
+<div class="btnrow3">
+<button id="fillChecker" class="ghost">棋盤格</button>
+<button id="fillRandom" class="ghost">隨機填滿</button>
+<button id="fillClear" class="ghost">全部清零</button>
+</div>
+<p class="note">寫 byte 時 8 個平面同時動作：要寫 1 的平面 X+Y 合力翻轉；要寫 0 的平面送抑制（inhibit）電流抵消 Y 線，淨磁場只剩半選，磁芯留在 0。每個位址在 8 個平面各佔一顆磁芯，感測線也各有一條。</p>
+<div class="stat" id="memStats"></div>
+</section>
+</div>
+
+<div class="grid grid2">
+<section class="card">
+<h2>磁滯迴線（B–H）</h2>
+<canvas id="hystCanvas" width="760" height="560" aria-label="磁滯迴線圖"></canvas>
+<label>掃描磁場振幅 <span class="val" id="hAmpVal"></span></label>
+<input type="range" id="hAmp" min="20" max="130" step="5" value="110">
+<p class="note">方型迴線是磁芯記憶體的靈魂：剩磁接近飽和（非揮發）、矯頑力門檻分明。振幅只到半選（0.5）時走的是小迴線，磁化只挪動一點點——但挪動會累積，這就是半選干擾。橘點為選定磁芯目前的磁化狀態。</p>
+</section>
+<section class="card">
+<h2>感測線波形</h2>
+<canvas id="senseCanvas" width="760" height="560" aria-label="感測線波形圖"></canvas>
+<p class="note" id="senseNote">執行一次讀取，這裡會顯示感測脈衝。判讀門檻（虛線）把「翻轉的大脈衝」與「半選雜訊」分開；感測線以交替方向穿過磁芯，讓同列同行的半選雜訊部分互相抵消。</p>
+</section>
+</div>
+
+<section class="card">
+<h2>操作紀錄</h2>
+<pre id="log"></pre>
+</section>
+
+<section class="card">
+<h2>原理速記</h2>
+<p class="note">重合電流定址（coincident-current）：X 線與 Y 線各承載 I<sub>m</sub>/2，單獨一條的磁場低於切換門檻（半選），交點兩者相加才足以翻轉磁芯。磁芯是鐵氧體小環，磁化方向只有兩個穩定狀態，斷電不消失——1950–70 年代的主記憶體就是這樣一顆顆手工編織出來的（「core dump」一詞由此而來）。本模擬的物理模型：磁化 m ∈ [−1,1]，無磁滯曲線 tanh(H/a)，切換速率隨 |H| 越過門檻陡升（sigmoid），H=0 時速率近乎零所以非揮發；感測電壓正比於磁通變化率 dΦ/dt。</p>
+</section>
+</main>
+<footer>
+<p>免責聲明：本頁為非營利教育用途之互動模擬，磁滯與干擾模型為教學簡化（單一磁疇近似），參數不對應任何特定歷史機型或磁芯規格。所有運算皆在本機瀏覽器完成，不上傳任何資料。</p>
+</footer>
+<script>
+(function(){
+'use strict';
+/* ---------- core physics ----------
+   Normalised units: full-select current Im produces H = 1 (times drive),
+   half-select H = 0.5 * drive. Magnetisation m in [-1,1]; bit 1 <=> m>0.
+   dm/dt = r(H) * (tanh(H/a) - m), r(H) = R * sigmoid((|H|-Hth)/w).
+   At H=0 the rate is ~0 (non-volatile); at half-select it is small but
+   nonzero (disturbance creep); at full-select switching is fast. */
+var PHYS={a:0.35,Hth:0.78,w:0.04,R:8,pulseT:0.6};
+function sigmoid(x){return 1/(1+Math.exp(-x));}
+function switchRate(H,p){p=p||PHYS;
+  /* baseline-subtracted so the rate is exactly 0 at H=0 (non-volatile) */
+  return p.R*Math.max(0,sigmoid((Math.abs(H)-p.Hth)/p.w)-sigmoid(-p.Hth/p.w));}
+function anhysteretic(H,p){p=p||PHYS;return Math.tanh(H/p.a);}
+function applyField(m,H,dt,p){
+  p=p||PHYS;dt=(dt===undefined?p.pulseT:dt);
+  var alpha=1-Math.exp(-switchRate(H,p)*dt);
+  return m+(anhysteretic(H,p)-m)*alpha;
+}
+/* B includes a small reversible (linear) component on top of m. */
+function fluxDensity(m,H){return m+0.08*H;}
+function simulateHysteresis(amplitude,opts){
+  opts=opts||{};var steps=opts.steps||800,p=opts.phys||PHYS;
+  var m=opts.m0===undefined?-1:opts.m0,pts=[],dt=4/steps;
+  for(var i=0;i<=steps;i++){
+    var phase=i/steps;                       /* triangular sweep -A -> +A -> -A */
+    var H=phase<0.5?amplitude*(-1+4*phase):amplitude*(3-4*phase);
+    m=applyField(m,H,dt,p);
+    pts.push({H:H,m:m,B:fluxDensity(m,H)});
+  }
+  var remPos=null,remNeg=null,area=0;
+  for(var j=1;j<pts.length;j++){
+    area+=(pts[j].H-pts[j-1].H)*(pts[j].B+pts[j-1].B)/2;   /* ∮ B dH, signed */
+    if(pts[j-1].H<0&&pts[j].H>=0&&remNeg===null)remNeg=pts[j].B;
+    if(pts[j-1].H>0&&pts[j].H<=0&&remPos===null)remPos=pts[j].B;
+  }
+  return {points:pts,remanencePos:remPos,remanenceNeg:remNeg,loopArea:Math.abs(area),
+    saturation:Math.max.apply(null,pts.map(function(q){return q.B;}))};
+}
+
+/* ---------- memory: planes x size x size cores ---------- */
+function createMemory(opts){
+  opts=opts||{};
+  var size=opts.size||16,planes=opts.planes||8;
+  var drive=opts.drive===undefined?1:opts.drive;
+  var phys=opts.phys||PHYS;
+  var cores=[];                               /* cores[plane][y*size+x] = m */
+  for(var pl=0;pl<planes;pl++){var arr=new Float64Array(size*size);
+    for(var i=0;i<arr.length;i++)arr[i]=-1;cores.push(arr);}
+  var stats={writes:0,reads:0,halfSelectPulses:0,maxDisturb:0};
+  function idx(x,y){return y*size+x;}
+  function check(x,y,plane){
+    if(x<0||y<0||x>=size||y>=0+size||plane<0||plane>=planes)throw new Error('位址超出範圍');
+  }
+  /* One coincident-current pulse on one plane. sign=+1 writes 1, -1 writes 0.
+     inhibit=true cancels the Y contribution at the selected core (net half). */
+  function pulse(x,y,plane,sign,inhibit){
+    check(x,y,plane);
+    var arr=cores[plane],sel=idx(x,y),before=arr[sel];
+    var half=sign*0.5*drive,disturbed=0,maxD=0,senseNoise=0;
+    for(var cy=0;cy<size;cy++)for(var cx=0;cx<size;cx++){
+      if(cx===x&&cy===y)continue;
+      if(cx!==x&&cy!==y)continue;             /* only same row/column: half-selected */
+      var k=idx(cx,cy),old=arr[k];
+      arr[k]=applyField(old,half,phys.pulseT,phys);
+      var d=Math.abs(arr[k]-old);
+      if(d>maxD)maxD=d;
+      disturbed++;
+      /* sense line threads cores in alternating direction: partial cancellation */
+      senseNoise+=((cx+cy)%2===0?1:-1)*(arr[k]-old);
+    }
+    var selH=inhibit?half:sign*drive;
+    arr[sel]=applyField(before,selH,phys.pulseT,phys);
+    stats.halfSelectPulses+=disturbed;
+    if(maxD>stats.maxDisturb)stats.maxDisturb=maxD;
+    return {before:before,after:arr[sel],delta:arr[sel]-before,
+      halfSelected:disturbed,maxDisturb:maxD,senseNoise:senseNoise,inhibited:!!inhibit};
+  }
+  function writeBit(x,y,plane,bit){
+    var r=pulse(x,y,plane,bit?1:-1,false);stats.writes++;
+    r.bit=bit?1:0;r.stored=cores[plane][idx(x,y)]>0?1:0;r.ok=r.stored===r.bit;
+    return r;
+  }
+  /* Destructive read: drive toward 0; a large flux change means it was 1. */
+  function readBit(x,y,plane,restore){
+    if(restore===undefined)restore=true;
+    var before=cores[plane][idx(x,y)];
+    var r=pulse(x,y,plane,-1,false);stats.reads++;
+    var sense=-(r.delta);                     /* flux change magnitude, + for 1->0 */
+    var bit=sense>0.9?1:0;
+    var wave=senseWaveform(before,-drive,r.senseNoise,phys);
+    var restored=false;
+    if(restore&&bit===1){pulse(x,y,plane,1,false);restored=true;}
+    return {bit:bit,before:before,afterRead:r.after,senseAmplitude:sense,
+      senseNoise:r.senseNoise,waveform:wave,restored:restored,
+      after:cores[plane][idx(x,y)],maxDisturb:r.maxDisturb};
+  }
+  function peekBit(x,y,plane){return cores[plane][idx(x,y)]>0?1:0;}
+  function peekM(x,y,plane){return cores[plane][idx(x,y)];}
+  function writeWord(x,y,value){
+    var results=[];
+    for(var pl=0;pl<planes;pl++){
+      var bit=(value>>pl)&1;
+      /* classic cycle: read-clear already done by caller model; here write 1
+         with full select, write 0 with inhibit (net half-select, stays 0
+         only if previously cleared -- so first clear with full -Im). */
+      if(bit){results.push(pulse(x,y,pl,1,false));}
+      else{pulse(x,y,pl,-1,false);results.push(pulse(x,y,pl,1,true));}
+    }
+    stats.writes++;
+    return {value:value&((1<<planes)-1),stored:peekWord(x,y),planes:results};
+  }
+  function readWord(x,y,restore){
+    var value=0,details=[];
+    for(var pl=0;pl<planes;pl++){var r=readBit(x,y,pl,restore);details.push(r);
+      if(r.bit)value|=(1<<pl);}
+    return {value:value,planes:details};
+  }
+  function peekWord(x,y){var v=0;for(var pl=0;pl<planes;pl++)if(peekBit(x,y,pl))v|=(1<<pl);return v;}
+  /* Repeated half-select pulses on one core (as if its row keeps being used). */
+  function disturb(x,y,plane,times,sign){
+    check(x,y,plane);var k=idx(x,y),before=cores[plane][k];
+    for(var i=0;i<times;i++)cores[plane][k]=applyField(cores[plane][k],(sign||1)*0.5*drive,phys.pulseT,phys);
+    return {before:before,after:cores[plane][k],times:times,
+      flipped:(before>0)!==(cores[plane][k]>0)};
+  }
+  function fill(fn){for(var pl=0;pl<planes;pl++)for(var y=0;y<size;y++)for(var x=0;x<size;x++)
+    cores[pl][idx(x,y)]=fn(x,y,pl)>0?1:-1;}
+  function snapshot(){return cores.map(function(a){return Array.from(a);});}
+  function restoreSnapshot(snap){snap.forEach(function(a,pl){cores[pl].set(a);});}
+  function summary(){
+    var ones=0,weak=0,total=planes*size*size,minAbs=1;
+    cores.forEach(function(a){a.forEach(function(m){
+      if(m>0)ones++;if(Math.abs(m)<0.7)weak++;
+      if(Math.abs(m)<minAbs)minAbs=Math.abs(m);});});
+    return {size:size,planes:planes,totalCores:total,ones:ones,weakCores:weak,
+      minAbsM:minAbs,stats:Object.assign({},stats)};
+  }
+  return {size:size,planes:planes,cores:cores,stats:stats,phys:phys,
+    getDrive:function(){return drive;},
+    setDrive:function(d){drive=d;},
+    pulse:pulse,writeBit:writeBit,readBit:readBit,peekBit:peekBit,peekM:peekM,
+    writeWord:writeWord,readWord:readWord,peekWord:peekWord,disturb:disturb,
+    fill:fill,snapshot:snapshot,restoreSnapshot:restoreSnapshot,summary:summary};
+}
+/* Sense voltage ~ -dm/dt during the read pulse, sampled over time. */
+function senseWaveform(m0,H,noiseDelta,phys){
+  phys=phys||PHYS;var samples=[],steps=60,dt=phys.pulseT*1.6/steps,m=m0,peak=0;
+  for(var i=0;i<=steps;i++){
+    var h=(i<steps*0.75)?H:0;
+    var dm=applyField(m,h,dt,phys)-m;m+=dm;
+    var v=-dm/dt*0.14+noiseDelta*0.35*Math.exp(-Math.pow(i-steps*0.3,2)/(2*Math.pow(steps*0.12,2)));
+    samples.push(v);if(Math.abs(v)>Math.abs(peak))peak=v;
+  }
+  return {samples:samples,peak:peak,finalM:m};
+}
+
+/* ---------- UI ---------- */
+var $=function(id){return document.getElementById(id);};
+var state={mem:createMemory({size:16,planes:8}),plane:0,x:5,y:5,lastSense:null,flash:null};
+function log(msg){var el=$('log');if(!el)return;
+  el.textContent=(msg+'\n'+el.textContent).slice(0,4000);}
+function coreColor(m){
+  var a=Math.min(1,Math.abs(m));
+  function mix(c1,c2,t){return c1.map(function(v,i){return Math.round(v+(c2[i]-v)*t);});}
+  var grey=[122,128,106],col=m>=0?[232,163,61]:[91,141,217];
+  var c=mix(grey,col,0.25+0.75*a);
+  return 'rgb('+c[0]+','+c[1]+','+c[2]+')';
+}
+function drawPlane(){
+  var cv=$('planeCanvas');if(!cv||!cv.getContext)return;var ctx=cv.getContext('2d');if(!ctx)return;
+  var mem=state.mem,n=mem.size,W=cv.width,H=cv.height,pad=46;
+  var cell=(W-pad*2)/n;
+  ctx.clearRect(0,0,W,H);
+  /* sense line (diagonal) */
+  ctx.strokeStyle='rgba(127,201,127,0.5)';ctx.lineWidth=2;ctx.beginPath();
+  ctx.moveTo(pad-cell*0.4,pad-cell*0.4);ctx.lineTo(W-pad+cell*0.4,H-pad+cell*0.4);ctx.stroke();
+  /* X / Y wires */
+  for(var i=0;i<n;i++){
+    var c=pad+cell*(i+0.5);
+    ctx.strokeStyle=(i===state.y)?'#e8a33d':'rgba(163,179,155,0.35)';
+    ctx.lineWidth=(i===state.y)?3:1.5;ctx.beginPath();
+    ctx.moveTo(pad-cell*0.4,c);ctx.lineTo(W-pad+cell*0.4,c);ctx.stroke();
+    ctx.strokeStyle=(i===state.x)?'#e8a33d':'rgba(163,179,155,0.35)';
+    ctx.lineWidth=(i===state.x)?3:1.5;ctx.beginPath();
+    ctx.moveTo(c,pad-cell*0.4);ctx.lineTo(c,H-pad+cell*0.4);ctx.stroke();
+  }
+  ctx.fillStyle='#a3b39b';ctx.font='20px system-ui';
+  ctx.fillText('Y'+state.x,pad+cell*(state.x+0.5)-14,30);
+  ctx.fillText('X'+state.y,6,pad+cell*(state.y+0.5)+6);
+  /* cores as toroids */
+  for(var y=0;y<n;y++)for(var x=0;x<n;x++){
+    var cx=pad+cell*(x+0.5),cy=pad+cell*(y+0.5),r=cell*0.34;
+    var m=mem.peekM(x,y,state.plane);
+    ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);
+    ctx.fillStyle=coreColor(m);ctx.fill();
+    ctx.beginPath();ctx.arc(cx,cy,r*0.45,0,Math.PI*2);
+    ctx.fillStyle='#0b0f0b';ctx.fill();
+    if(x===state.x&&y===state.y){
+      ctx.beginPath();ctx.arc(cx,cy,r+5,0,Math.PI*2);
+      ctx.strokeStyle='#ffffff';ctx.lineWidth=3;ctx.stroke();ctx.lineWidth=1;
+    }
+  }
+}
+function drawHysteresis(){
+  var cv=$('hystCanvas');if(!cv||!cv.getContext)return;var ctx=cv.getContext('2d');if(!ctx)return;
+  var W=cv.width,H=cv.height,amp=+$('hAmp').value/100;
+  $('hAmpVal').textContent=amp.toFixed(2)+' Im'+(amp<=0.55?'（半選小迴線）':'');
+  var sim=simulateHysteresis(amp,{steps:600});
+  var full=simulateHysteresis(1.15,{steps:600});
+  ctx.clearRect(0,0,W,H);
+  function X(h){return W/2+h/1.35*(W/2-50);}
+  function Y(b){return H/2-b/1.3*(H/2-44);}
+  ctx.strokeStyle='#33402f';ctx.beginPath();
+  ctx.moveTo(30,H/2);ctx.lineTo(W-30,H/2);ctx.moveTo(W/2,24);ctx.lineTo(W/2,H-24);ctx.stroke();
+  ctx.fillStyle='#a3b39b';ctx.font='20px system-ui';
+  ctx.fillText('H →',W-70,H/2-12);ctx.fillText('B ↑',W/2+12,44);
+  ctx.fillText('+Im/2',X(0.5)-24,H/2+28);ctx.fillText('−Im/2',X(-0.5)-24,H/2+28);
+  ctx.strokeStyle='rgba(163,179,155,0.4)';ctx.setLineDash([5,6]);
+  [0.5,-0.5].forEach(function(h){ctx.beginPath();ctx.moveTo(X(h),30);ctx.lineTo(X(h),H-30);ctx.stroke();});
+  ctx.setLineDash([]);
+  function plot(pts,color,width){ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();
+    pts.forEach(function(p,i){if(i===0)ctx.moveTo(X(p.H),Y(p.B));else ctx.lineTo(X(p.H),Y(p.B));});
+    ctx.stroke();ctx.lineWidth=1;}
+  plot(full.points,'rgba(163,179,155,0.45)',2);
+  plot(sim.points,'#e8a33d',3);
+  var m=state.mem.peekM(state.x,state.y,state.plane);
+  ctx.beginPath();ctx.arc(X(0),Y(m),9,0,Math.PI*2);
+  ctx.fillStyle='#ffffff';ctx.fill();
+  ctx.fillStyle='#a3b39b';
+  ctx.fillText('剩磁 Br ≈ '+(full.remanencePos?full.remanencePos.toFixed(2):'—'),40,44);
+}
+function drawSense(){
+  var cv=$('senseCanvas');if(!cv||!cv.getContext)return;var ctx=cv.getContext('2d');if(!ctx)return;
+  var W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle='#33402f';ctx.beginPath();ctx.moveTo(36,H/2);ctx.lineTo(W-24,H/2);ctx.stroke();
+  ctx.fillStyle='#a3b39b';ctx.font='20px system-ui';
+  ctx.fillText('感測電壓 → 時間',40,40);
+  var thr=0.55;
+  function Y(v){return H/2-v/2.6*(H/2-50);}
+  ctx.strokeStyle='rgba(224,93,79,0.8)';ctx.setLineDash([7,6]);ctx.beginPath();
+  ctx.moveTo(36,Y(thr));ctx.lineTo(W-24,Y(thr));ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle='#e05d4f';ctx.fillText('判讀門檻',W-130,Y(thr)-10);
+  if(!state.lastSense){
+    ctx.fillStyle='#a3b39b';ctx.fillText('（尚未讀取）',W/2-60,H/2-20);return;
+  }
+  var s=state.lastSense.samples;
+  ctx.strokeStyle='#7fc97f';ctx.lineWidth=3;ctx.beginPath();
+  s.forEach(function(v,i){var x=36+i/(s.length-1)*(W-70),y=Y(v);
+    if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);});
+  ctx.stroke();ctx.lineWidth=1;
+}
+function refresh(){
+  var mem=state.mem;
+  $('driveVal').textContent=Math.round(mem.getDrive()*100)+'% Im（半選 '+
+    Math.round(mem.getDrive()*50)+'%）';
+  var m=mem.peekM(state.x,state.y,state.plane);
+  var word=mem.peekWord(state.x,state.y);
+  $('selStats').innerHTML=
+    '<div><b>X'+state.y+' · Y'+state.x+'</b><span>選定位置（平面 '+state.plane+'）</span></div>'+
+    '<div><b>'+mem.peekBit(state.x,state.y,state.plane)+'</b><span>目前位元</span></div>'+
+    '<div><b>'+m.toFixed(3)+'</b><span>磁化 m（±1 飽和）</span></div>'+
+    '<div><b>0x'+('0'+word.toString(16)).slice(-2).toUpperCase()+'</b><span>此位址 byte（窺看）</span></div>';
+  var s=mem.summary();
+  $('memStats').innerHTML=
+    '<div><b>'+s.totalCores+'</b><span>磁芯總數（'+s.planes+' 平面）</span></div>'+
+    '<div><b>'+s.ones+'</b><span>為 1 的磁芯</span></div>'+
+    '<div><b>'+s.weakCores+'</b><span>被干擾變弱（|m|&lt;0.7）</span></div>'+
+    '<div><b>'+s.stats.halfSelectPulses+'</b><span>累計半選脈衝</span></div>';
+  drawPlane();drawHysteresis();drawSense();
+}
+function buildTabs(){
+  var el=$('planeTabs');el.innerHTML='';
+  for(var pl=0;pl<state.mem.planes;pl++)(function(pl){
+    var b=document.createElement('button');b.textContent='平面 '+pl+'（bit '+pl+'）';
+    if(pl===state.plane)b.className='on';
+    b.addEventListener('click',function(){state.plane=pl;buildTabs();refresh();});
+    el.appendChild(b);
+  })(pl);
+}
+function bind(id,fn){var el=$(id);if(el)el.addEventListener('click',fn);}
+bind('write1',function(){var r=state.mem.writeBit(state.x,state.y,state.plane,1);
+  log('寫 1 @ X'+state.y+' Y'+state.x+' 平面'+state.plane+'：m '+r.before.toFixed(2)+' → '+r.after.toFixed(2)+
+    (r.ok?'':'（驅動不足，沒翻過去！）')+'；'+r.halfSelected+' 顆鄰居半選，最大干擾 Δm='+r.maxDisturb.toFixed(3));
+  refresh();});
+bind('write0',function(){var r=state.mem.writeBit(state.x,state.y,state.plane,0);
+  log('寫 0 @ X'+state.y+' Y'+state.x+' 平面'+state.plane+'：m '+r.before.toFixed(2)+' → '+r.after.toFixed(2)+
+    (r.ok?'':'（驅動不足，沒翻過去！）'));
+  refresh();});
+function doRead(restore){
+  var r=state.mem.readBit(state.x,state.y,state.plane,restore);
+  state.lastSense=r.waveform;
+  $('senseNote').textContent='感測脈衝峰值 '+r.waveform.peak.toFixed(2)+'，磁通變化 ΔΦ ∝ '+r.senseAmplitude.toFixed(2)+
+    '，半選雜訊 '+r.senseNoise.toFixed(3)+' → 判讀為 '+r.bit+
+    (restore?(r.restored?'，已回寫 1。':'，原本就是 0 無需回寫。'):'，未回寫——資料已被破壞性讀取清除！');
+  log('讀取 @ X'+state.y+' Y'+state.x+' 平面'+state.plane+' = '+r.bit+
+    '（感測 ΔΦ='+r.senseAmplitude.toFixed(2)+'，'+(restore?'已回寫':'未回寫')+'）');
+  refresh();
+}
+bind('readBit',function(){doRead(true);});
+bind('readNoRestore',function(){doRead(false);});
+bind('hammer',function(){
+  var mem=state.mem,sign=mem.peekBit(state.x,state.y,state.plane)?-1:1;
+  var flipped=0,weakened=0;
+  for(var x=0;x<mem.size;x++){if(x===state.x)continue;
+    var r=mem.disturb(x,state.y,state.plane,50,sign);
+    if(r.flipped)flipped++;if(Math.abs(r.after)<0.7)weakened++;}
+  log('半選轟擊 X'+state.y+' 列 50 次（方向 '+(sign>0?'+':'−')+'）：'+weakened+' 顆變弱、'+flipped+' 顆被翻掉。'+
+    (mem.getDrive()>1.2?'驅動電流太高，半選已接近門檻！':'標稱電流下半選只造成緩慢侵蝕。'));
+  refresh();});
+bind('powerCycle',function(){
+  var snap=state.mem.snapshot();
+  /* H=0 for a long time: rate ~0, state must persist */
+  var drift=0;
+  snap.forEach(function(a){a.forEach(function(m){drift=Math.max(drift,Math.abs(applyField(m,0,1e6)-m));});});
+  state.mem.restoreSnapshot(snap);
+  log('斷電 → 上電：磁化最大漂移 '+drift.toExponential(1)+'，資料完整保留（非揮發）。');
+  refresh();});
+bind('writeWord',function(){
+  var v=parseInt($('wordVal').value,16);
+  if(isNaN(v)){log('byte 格式錯誤，請輸入 00–FF');return;}
+  var r=state.mem.writeWord(state.x,state.y,v&0xFF);
+  log('寫 byte 0x'+('0'+(v&0xFF).toString(16)).slice(-2).toUpperCase()+' @ X'+state.y+' Y'+state.x+
+    ' → 實際儲存 0x'+('0'+r.stored.toString(16)).slice(-2).toUpperCase()+
+    (r.stored===(v&0xFF)?'':'（不一致：檢查驅動電流）'));
+  refresh();});
+bind('readWord',function(){
+  var r=state.mem.readWord(state.x,state.y,true);
+  state.lastSense=r.planes[state.plane].waveform;
+  log('讀 byte @ X'+state.y+' Y'+state.x+' = 0x'+('0'+r.value.toString(16)).slice(-2).toUpperCase()+
+    '（破壞性讀取＋自動回寫）');
+  refresh();});
+bind('fillChecker',function(){state.mem.fill(function(x,y,pl){return (x+y+pl)%2?1:-1;});
+  log('已填入棋盤格圖樣');refresh();});
+bind('fillRandom',function(){state.mem.fill(function(){return Math.random()<0.5?1:-1;});
+  log('已隨機填滿');refresh();});
+bind('fillClear',function(){state.mem.fill(function(){return -1;});
+  log('全部清零');refresh();});
+var sizeSel=$('planeSize');
+if(sizeSel)sizeSel.addEventListener('change',function(){
+  var n=+$('planeSize').value,drive=state.mem.getDrive();
+  state.mem=createMemory({size:n,planes:8,drive:drive});
+  state.x=Math.min(state.x,n-1);state.y=Math.min(state.y,n-1);state.lastSense=null;
+  log('平面改為 '+n+' × '+n+'，記憶體已重置');refresh();});
+var driveEl=$('drive');
+if(driveEl)driveEl.addEventListener('input',function(){
+  state.mem.setDrive(+$('drive').value/100);refresh();});
+var hAmpEl=$('hAmp');
+if(hAmpEl)hAmpEl.addEventListener('input',drawHysteresis);
+var cv=$('planeCanvas');
+if(cv)cv.addEventListener('click',function(ev){
+  var rect=cv.getBoundingClientRect(),n=state.mem.size,pad=46;
+  var px=(ev.clientX-rect.left)/rect.width*cv.width;
+  var py=(ev.clientY-rect.top)/rect.height*cv.height;
+  var cell=(cv.width-pad*2)/n;
+  var x=Math.floor((px-pad)/cell),y=Math.floor((py-pad)/cell);
+  if(x>=0&&x<n&&y>=0&&y<n){state.x=x;state.y=y;refresh();}
+});
+buildTabs();
+log('磁芯平面就緒：16×16×8 = 2048 顆磁芯，全部為 0。點選磁芯後寫入 1，再讀取看看感測脈衝。');
+refresh();
+
+window.__app={PHYS:PHYS,sigmoid:sigmoid,switchRate:switchRate,anhysteretic:anhysteretic,
+  applyField:applyField,fluxDensity:fluxDensity,simulateHysteresis:simulateHysteresis,
+  createMemory:createMemory,senseWaveform:senseWaveform,state:state,refresh:refresh};
+})();
+</script>
+</body>
+</html>
